@@ -75,6 +75,12 @@ export interface IAudioConstraints {
     noiseSuppression?: boolean;
 }
 
+export interface IPTZConstraints {
+    pan?: number;
+    tilt?: number;
+    zoom?: number;
+}
+
 /**
  * Represents a single media track(either audio or video).
  * One <tt>JitsiLocalTrack</tt> corresponds to one WebRTC MediaStreamTrack.
@@ -1159,5 +1165,67 @@ export default class JitsiLocalTrack extends JitsiTrack {
                 audioAnalyser._trackAdded(this);
             }
         }
+    }
+
+    /**
+     * Returns the original (real camera) MediaStream, bypassing any active stream effect
+     * such as virtual background which replaces the stream with a canvas-based one.
+     * PTZ constraints must always be applied to the real camera track, not the canvas track.
+     *
+     * @returns {MediaStream}
+     */
+    override getOriginalStream(): MediaStream {
+        return this._originalStream ?? this.stream;
+    }
+
+    /**
+     * Returns the PTZ (pan/tilt/zoom) capabilities of the camera, if supported.
+     * Uses optional chaining on getCapabilities() because it is Chromium-only;
+     * Firefox and Safari do not implement this method.
+     *
+     * @returns {MediaTrackCapabilities | null} The capabilities object if PTZ is supported,
+     * or null if the camera does not support PTZ or getCapabilities() is unavailable.
+     */
+    getPTZCapabilities(): MediaTrackCapabilities | null {
+        const track = this.getOriginalStream()?.getVideoTracks()[0];
+
+        if (!track) {
+            return null;
+        }
+
+        const capabilities = track.getCapabilities?.();
+
+        if (!capabilities
+                || !('pan' in capabilities || 'tilt' in capabilities || 'zoom' in capabilities)) {
+            return null;
+        }
+
+        return capabilities;
+    }
+
+    /**
+     * Applies pan/tilt/zoom constraints to the camera track.
+     * PTZ constraints are passed inside the advanced array per the W3C spec.
+     * Always operates on the original camera stream to avoid targeting a canvas track
+     * created by an active virtual background effect.
+     *
+     * @param {IPTZConstraints} constraints - Object with optional pan, tilt, zoom values.
+     * @throws {Error} If called on a non-video track.
+     * @returns {Promise<void>}
+     */
+    setPTZConstraints(constraints: IPTZConstraints): Promise<void> {
+        if (!this.isVideoTrack()) {
+            throw new Error('setPTZConstraints is only supported for video tracks');
+        }
+
+        const track = this.getOriginalStream()?.getVideoTracks()[0];
+
+        if (!track) {
+            return Promise.reject(new Error('No video track available for PTZ constraints'));
+        }
+
+        // pan/tilt/zoom are not yet in TypeScript's MediaTrackConstraintSet typings (newer W3C spec additions),
+        // so we cast via 'unknown' to satisfy the compiler while keeping our own interface type-safe.
+        return track.applyConstraints({ advanced: [ constraints as unknown as MediaTrackConstraintSet ] });
     }
 }

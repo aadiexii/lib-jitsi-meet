@@ -36,11 +36,14 @@ const DEFAULT_CONSTRAINTS = {
             max: 720,
             min: 180
         },
+        pan: true,
+        tilt: true,
         width: {
             ideal: 1280,
             max: 1280,
             min: 320
-        }
+        },
+        zoom: true
     }
 };
 
